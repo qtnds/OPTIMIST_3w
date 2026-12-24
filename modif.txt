@@ -1,0 +1,205 @@
+- rajoute une partie qui permet de pré-construire les valeurs de plage de fréquence, de largeur du ruban en fonction du type de ruban et du substrat à observer (faire l'équivalent avec les fichiers ci-joints)
+Je veux que le format soit des fichiers couche_GaN.py etc ... soient dans le dossier "approximation_troisomega" et qu'il existe un main_approx.py qui permet de donner les plage de fréquences, longueur, épaisseur et plage de largeur pour chaque couche (ce dossier possédera un succin README.md pour informer comment il fonctionne). Le résultat sera écris dans approximation_troisomega_result.csv.
+
+- écrire un main_opti.py pour faire une étude FEM avec 2 rubans (un étroit et un large) avec les plages de fréquences, longueur, épaisseur et plage de largeur donnée par "approximation_troisomega_result.csv". Pour rappel, le code doit :
+Le nombre qui décide
+
+Pour chaque ruban, on balaie la largeur. Pour chaque largeur, on réduit la sensibilité à kx à une seule valeur sur la plage de fréquences du ruban, la plage donnée par le script.
+
+	Ruban étroit	Ruban large
+Nombre affiché	S_kx,min(2b) = minimum de S_kx sur sa plage de fréquences	S_kx,max(2b) = maximum de |S_kx| sur sa plage de fréquences
+Critère	S_kx,min ≥ 0,35	S_kx,max ≤ 0,01
+Choix	la plus grande largeur qui tient le critère	la plus petite largeur qui tient le critère
+Pourquoi ce bout de la plage	plus large : lithographie moins critique, moins d'erreur relative sur les bords, R0 plus faible	plus étroit : à puissance donnée, ΔT plus grand, donc plus de signal
+
+S_kz n'entre pas dans le choix : elle reste proche de ½ dans les deux cas. Trace-la quand même, pour contrôle.
+
+Préparation du modèle (COMSOL 5.6, 2D)
+
+L'idée est de résoudre trois composants identiques dans la même étude. Ils ne diffèrent que par un paramètre perturbé de 1 %. La sensibilité se calcule alors directement, sans withsol ni manipulation de tableaux.
+
+1. Paramètres (Global Definitions > Parameters) :
+
+kx0   471[W/(m*K)]      kz0  324[W/(m*K)]     rho0 3210[kg/m^3]   cp0 690[J/(kg*K)]
+b     5[um]              (demi-largeur du ruban)
+pert  0.01
+
+Si ton modèle exploite la symétrie, le demi-ruban dessiné mesure exactement b.
+
+2. Trois composants : clic droit sur le composant, puis Duplicate, deux fois. Garde la même géométrie et les mêmes réglages de maillage dans les trois.
+
+comp1 : conductivité {kx0, 0, 0, kz0} (anisotrope, diagonale) : nominal ;
+comp2 : {kx0*(1+pert), 0, 0, kz0} : kx perturbé ;
+comp3 : {kx0, 0, 0, kz0*(1+pert)} : kz perturbé.
+
+Dans chaque composant, définis un opérateur de moyenne sur la frontière du ruban (aveop1, aveop2, aveop3). Vérifie aussi le nom de la variable de température : les copies s'appellent souvent T2 et T3.
+
+3. Variables (Global Definitions > Variables) :
+
+Tn   comp1.aveop1(comp1.T)
+Tx   comp2.aveop2(comp2.T2)
+Tz   comp3.aveop3(comp3.T3)
+S_kx  -log(real(Tx)/real(Tn))/log(1+pert)
+S_kz  -log(real(Tz)/real(Tn))/log(1+pert)
+
+J'utilise real(...) pour rester cohérent avec le script, qui travaille sur la partie réelle du signal. Si tu exploites l'amplitude, remplace par abs(...).
+
+Le problème est linéaire et résolu par un solveur direct. Une perturbation de 1 % suffit donc, même pour le seuil de 0,01 du ruban large.
+
+Une étude par ruban
+
+Garde la même étude « Frequency domain, perturbation » que dans l'archive, en y ajoutant un Parametric Sweep sur b.
+
+Ruban étroit (exemple SiC) :
+
+freq : 10^{range(log10(1.03e3), 0.1, log10(10.3e3))}
+b    : 0.25 0.5 1 2 3 4 5 6 [um]
+
+Ruban large :
+
+freq : 10^{range(log10(76e3), 0.05, log10(241e3))}
+b    : 25 35 45 60 80 120 [um]
+
+Centre la liste de b sur la borne donnée par le script : environ 5 µm de demi-largeur pour l'étroit, environ 43 µm pour le large.
+
+Ce qu'on trace et ce qu'on affiche, ruban par ruban
+
+Figure A : S_kx(f), une courbe par largeur.
+1D Plot Group, Global : expression S_kx, axe x en logarithmique, jeu de données du balayage. Ajoute une seconde expression constante, 0.35 pour l'étroit et 0.01 pour le large, qui servira de ligne de seuil. Tu y vois, pour chaque largeur, si le critère tient sur toute la bande ou seulement sur une partie.
+
+Valeur affichée : le tableau de décision.
+Derived Values > Global Evaluation, expression S_kx :
+
+pour l'étroit, Data Series Operation = Minimum ;
+pour le large, Data Series Operation = Maximum.
+
+L'opération doit porter sur la fréquence. Le tableau doit contenir une ligne par valeur de b. Vérifie-le à la première évaluation : si COMSOL agrège plutôt sur b, change la dimension à laquelle l'opération s'applique.
+
+Figure B : la courbe de choix.
+Table Graph du tableau précédent, avec S_kx,min (ou max) en fonction de 2*b et la ligne de seuil. La largeur retenue se lit à l'intersection. C'est ce graphique qui justifie le choix final.
+
+Valeur complémentaire, pour la largeur retenue seulement.
+Affiche real(Tn) et abs(Tn) en moyenne sur la bande, avec la puissance que tu as imposée. Cela donne l'élévation de température, donc le V3ω attendu, à reporter dans le bilan électrique.
+
+Épaisseur d'or
+
+Thermiquement, l'épaisseur d'or ne joue que par la masse du ruban. Ce n'est pas un critère de géométrie séparé : contrôle-la une seule fois, sur la largeur retenue de chaque ruban. Pour cela, ajoute un quatrième composant où le ruban d'or est maillé avec son épaisseur dH, puis affiche :
+
+eps_m  abs(T_or/Tn - 1)     → Global Evaluation, Maximum sur la bande, doit rester ≤ 0.01
+
+Si cette valeur dépasse 1 %, c'est la borne haute de fréquence du ruban qu'il faut abaisser, pas sa largeur.
+
+Je peux te détailler le paramétrage des opérations de série de données (Data Series Operation) pour COMSOL 5.6.
+
+actuellement, la simulation proposé donne une estimation de la conductivité en donnat f1 et f2 se reportant à la forme linéaire dans le diagramme en log. On fait comment pour déterminer f1 et f2 dans notre cas pour déterminer la conductivité thermique ?
+
+Le calcul f1/f2 de l'archive est la méthode de la pente de Cahill. Elle ne s'applique qu'au ruban étroit : il faut que Re(ΔT) varie linéairement avec ln f, ce qui n'est vrai que sous deux conditions. Et sur ton substrat anisotrope, elle ne donne pas kx ni kz séparément, mais √(kx·kz).
+
+Les deux bornes du domaine linéaire
+
+La formule de l'archive est :
+
+k = Q / (2πL) · ln(f2/f1) / [Re ΔT(f1) − Re ΔT(f2)]
+
+Elle suppose une source linéique sur un substrat semi-infini. Cela impose deux conditions, une pour chaque borne :
+
+f1, borne basse : le substrat doit paraître semi-infini. L'onde ne doit pas « voir » la face arrière : d/λz > 5 pour une erreur d'environ 1 % (Dames 2013, tableau 3). D'où :
+
+f1 = D_z / (2π (d/5)²)
+
+Il faut aussi que (L/2)/λx > 4,7, mais pour un ruban de plusieurs millimètres cette condition est presque toujours moins contraignante.
+
+f2, borne haute : le ruban doit paraître infiniment étroit. J'ai calculé l'écart entre la pente exacte d'un ruban de demi-largeur b et celle d'une source linéique, en fonction de ξ = b/λx :
+
+erreur sur la pente	ξ = b/λx maximal
+1 %	0,18
+2 %	0,28
+5 %	0,45
+10 %	0,63
+
+Comme λx = √(D_x / 2πf), la condition ξ ≤ 0,18 donne :
+
+f2 = D_x · 0,18² / (2π b²)
+
+Pour vérification, au seuil de largeur du ruban étroit (ξ = 0,09), la pente n'est faussée que de 0,2 %.
+
+Exemple, SiC 4H, ruban étroit de 2b = 10,3 µm, d = 300 µm (calcul à la main, à refaire avec tes valeurs) :
+
+f1 ≈ 6,5 kHz : limité par la face arrière ;
+f2 ≈ 41 kHz : limité par la largeur du ruban.
+
+Prends f1 et f2 nettement à l'intérieur de cette fenêtre, et pas trop proches l'un de l'autre : une décade d'écart rend la différence Re ΔT(f1) − Re ΔT(f2) bien mesurable. Si f1 > f2, il n'y a pas de domaine linéaire : il faut un ruban plus étroit ou un substrat plus épais.
+
+Le contrôle dans COMSOL : trace Re(aveop1(T)) en fonction de log(freq). Entre f1 et f2, ce doit être une droite. Au-dessus de f2, la courbe s'infléchit, à cause de la largeur du ruban. En dessous de f1, elle s'aplatit ou se creuse selon que la face arrière est isotherme ou adiabatique.
+
+Obtenir kx et kz séparément
+
+1. Ruban étroit. La formule de l'archive, appliquée entre f1 et f2, donne k_eff = √(kx·kz), avec l'expression telle quelle :
+
+qs/(2*pi*L)*log(f2/f1)/(withsol('sol5',real(aveop1(T)),setval(freq,f1)) - withsol('sol5',real(aveop1(T)),setval(freq,f2)))
+
+Garde la convention de l'archive : qs est la puissance totale, et le demi-modèle reçoit qs/2.
+
+2. Ruban large. Pas de pente ici : en régime 1D, c'est l'amplitude qui renseigne. |ΔT| = Q / (2bL·√(2πf·kz·C)), avec une phase de −45°. D'où :
+
+kz = qs^2/((2*b*L)^2*2*pi*freq*rho*cp*abs(aveop1(T))^2)
+
+Évalue cette expression sur toute la bande du ruban large. Elle doit rester constante, à quelques pour cent près, et la phase arg(aveop1(T))*180/pi doit rester proche de −45°. Si la valeur dérive avec la fréquence, le ruban n'est pas en régime 1D.
+
+3. Combinaison : kx = k_eff² / kz.
+
+Pour le ruban large, il faut connaître C = ρc_p. C'est le prix de la méthode : en régime 1D, le signal ne donne accès qu'au produit kz·C.
+
+D'accord. donc à priori la formule de la simulation ne pourras pas s'appliquer. Il est obligé de faire deux simulations différentes, de sortir les résultats de deux simulation (lesquels) et de post-traiter les donnéers pour isoler le Keff puis le Kz pour enfin trouver le Kx ?
+
+Presque, mais c'est plus simple que ça : la formule de l'archive s'applique bien, au ruban étroit seulement, et tout le post-traitement peut se faire dans COMSOL, sans exporter de données.
+
+Ce qu'il faut
+
+Il faut deux résolutions, une par ruban, parce qu'ils n'ont ni la même largeur ni la même bande de fréquences. Elles peuvent tenir dans un seul fichier, avec une géométrie paramétrée par b :
+
+Étude A, ruban étroit : b = b_n, fréquences dans la fenêtre linéaire [f1, f2] calculée au message précédent.
+Étude B, ruban large : b = b_w, fréquences dans la bande du ruban large.
+
+Chaque étude produit sa propre solution, par exemple sol5 et sol7. Regarde les noms exacts sous Solver Configurations.
+
+Ce qu'on sort de chaque solution
+
+Une seule grandeur : aveop1(T), la température complexe moyenne sur le ruban.
+
+Ruban étroit : on en utilise la partie réelle, en deux fréquences f1 et f2.
+Ruban large : on en utilise le module, en une fréquence fw (ou plusieurs, pour contrôle).
+Post-traitement dans COMSOL
+
+Commence par déclarer les fréquences en paramètres : f1, f2, fw. Ajoute-les telles quelles dans les listes de fréquences des études, car setval ne prend que des valeurs effectivement calculées. Déclare aussi les deux demi-largeurs, b_n et b_w.
+
+Ensuite, trois Global Evaluations, ou une seule avec trois expressions :
+
+k_eff :
+qs/(2*pi*L)*log(f2/f1)/(withsol('sol5',real(aveop1(T)),setval(freq,f1)) - withsol('sol5',real(aveop1(T)),setval(freq,f2)))
+
+kz :
+qs^2/((2*b_w*L)^2*2*pi*fw*rho0*cp0*abs(withsol('sol7',aveop1(T),setval(freq,fw)))^2)
+
+kx :
+(k_eff)^2/(kz)
+
+Dans l'expression de kx, remplace k_eff et kz par les deux expressions complètes ci-dessus. Une Global Evaluation ne peut pas réutiliser le résultat d'une autre, sauf si tu les définis comme variables. Plus propre : déclare k_eff et kz comme Variables, sous Global Definitions, avec ces expressions. kx s'écrit alors directement k_eff^2/kz.
+
+Garde la convention de l'archive : qs est la puissance totale, et le demi-modèle symétrique reçoit qs/2 sur une demi-largeur dessinée égale à b.
+
+Deux points à garder en tête
+
+Ce n'est pas une mesure, c'est la validation de ton dépouillement. Dans la simulation, kx et kz sont des données d'entrée. Si tu retrouves 471 et 324 W/(m·K) à quelques pour cent près, c'est la chaîne de dépouillement que tu valides, avec les fréquences et largeurs choisies. Expérimentalement, tu appliqueras exactement les mêmes formules au ΔT tiré de V3ω, en utilisant le coefficient α calibré.
+
+Contrôle du ruban large. L'expression de kz suppose un flux purement 1D. Évalue-la sur plusieurs fréquences de la bande, et la phase avec arg(aveop1(T))*180/pi :
+
+si kz reste constant et la phase proche de −45°, la valeur est fiable ;
+si kz dérive avec la fréquence, le ruban n'est pas assez large à cette fréquence.
+
+Dans les deux cas, il faut connaître ρ·c_p : le ruban large ne mesure que le produit kz·C.
+
+
+
+
+- simulation 2w. Fais un dossier "deuxomega" permettant de faire une simulation deux omega telle que nous avons déjà aborder. L'objectif etant de trouver une distance et géométrie optimale du ruban thermomètre, sachant que le ruban heater est déjà caractérisé par la méthode 3w.

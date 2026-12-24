@@ -1,0 +1,177 @@
+! =============================================================================
+! Modele Elmer de la methode 3-omega (effet Joule transitoire, couplage fort).
+! Les champs entre arobases sont remplis par troisomega/calcul.py, une fois par frequence.
+! Le fichier obtenu, case.sif, peut etre relance seul :  ElmerSolver case.sif
+!
+! L'inconnue "Temperature" est l'ECHAUFFEMENT T - T_ref (K), et non T : l'equation
+! de la chaleur est la meme, et les tolerances relatives des solveurs portent
+! alors sur le signal utile (environ 1 K) et non sur 298 K.
+! =============================================================================
+
+Header
+  Mesh DB "@dossier_maillage@" "@nom_maillage@"
+  Results Directory "."
+End
+
+Simulation
+  Coordinate System = Cartesian 3D
+  Simulation Type = Transient
+  ! BDF d'ordre 2 a pas constant : @pas_par_periode@ pas par periode, @N@ periodes
+  Timestepping Method = BDF
+  BDF Order = 2
+  Timestep Intervals(1) = @n_pas@
+  Timestep Sizes(1) = @dt@
+  ! Iterations tension <-> temperature a chaque pas de temps
+  Steady State Max Iterations = 10
+  Steady State Min Iterations = 1
+  Output Intervals(1) = 0
+  Max Output Level = 4
+End
+
+Constants
+  Stefan Boltzmann = 5.670374e-8
+End
+
+! ----------------------------------------------------------------------- Corps
+Body 1
+  Name = "ruban"
+  Target Bodies(1) = 1
+  Equation = 1
+  Material = 1
+  Body Force = 1
+  Initial Condition = 1
+  Mesure = Logical True
+End
+
+Body 2
+  Name = "echantillon"
+  Target Bodies(1) = 2
+  Equation = 2
+  Material = 2
+  Initial Condition = 1
+End
+
+Body 3
+  Name = "infini"
+  Target Bodies(1) = 3
+  Equation = 2
+  Material = 2
+  Initial Condition = 1
+End
+
+! ------------------------------------------------------------------- Equations
+Equation 1
+  Name = "Electrique et thermique"
+  Active Solvers(3) = 1 2 3
+End
+
+Equation 2
+  Name = "Thermique"
+  Active Solvers(1) = 3
+End
+
+! ------------------------------------------------------------------- Materiaux
+Material 1
+  Name = "Cuivre"
+  Density = Real @rho_cu@
+  Heat Capacity = Real @Cp_cu@
+  Heat Conductivity = Real @k_cu@
+  ! Resistivite linearisee : rho = rho_ref (1 + beta (T - T_ref))
+  Electric Conductivity = Variable Temperature
+    Real MATC "1/(@rho_ref@*(1+@beta@*tx))"
+End
+
+Material 2
+  Name = "Echantillon"
+  Density = Real @rho_nano@
+  Heat Capacity = Real @Cp_nano@
+  Heat Conductivity = Real @k_nano@
+End
+
+! --------------------------------------------------------------------- Sources
+Body Force 1
+  Name = "Effet Joule moins sa moyenne"
+  ! Source constante du tutoriel : Heat rate P0 = -Prms/2 sur le demi-ruban (W/m3)
+  Volumetric Heat Source = Real @source_moyenne@
+  ! Effet Joule calcule par le solveur 1, deja integre par noeud (W)
+  Temperature Load = Equals "Nodal Joule Heating"
+End
+
+Initial Condition 1
+  Temperature = Real 0
+  Potential = Real 0
+End
+
+! --------------------------------------------------------------------- Solveurs
+Solver 1
+  Equation = "Courant statique"
+  Procedure = "StatCurrentSolveVec" "StatCurrentSolver"
+  Variable = "Potential"
+  Calculate Nodal Heating = Logical True
+  ! Indispensable : sans cette ligne, Elmer 26.2 multiplie la charge nodale par le
+  ! volume des elements et l'effet Joule disparait pratiquement
+  Constant Weights = Logical True
+  Linear System Solver = Direct
+  Linear System Direct Method = Banded
+  Steady State Convergence Tolerance = @tolerance@
+End
+
+! Voir elmer/factorisation.F90
+Solver 2
+  Equation = "Gestion de la factorisation"
+  Procedure = "factorisation" "Factorisation"
+  Solveur Cible = Integer 3
+End
+
+Solver 3
+  Equation = "Chaleur"
+  Procedure = "HeatSolve" "HeatSolver"
+  Variable = "Temperature"
+  ! Proprietes thermiques constantes : les matrices de masse et de rigidite sont
+  ! assemblees une seule fois. Seule la charge nodale change d'un pas a l'autre.
+  Constant Bulk System = Logical True
+  Nonlinear System Max Iterations = 1
+  @solveur_chaleur@
+  Steady State Convergence Tolerance = @tolerance@
+End
+
+! Tension moyenne sur la face d'injection : equivalent de aveop1(V)
+Solver 4
+  Exec Solver = After Timestep
+  Equation = "Grandeurs scalaires"
+  Procedure = "SaveData" "SaveScalars"
+  Filename = "scalaires.dat"
+  Variable 1 = Time
+  Variable 2 = Potential
+  Operator 2 = boundary int mean
+  Mask Name 2 = Mesure
+  Variable 3 = Temperature
+  Operator 3 = body int mean
+  Mask Name 3 = Mesure
+End
+
+@sortie_paraview@
+! ------------------------------------------------------- Conditions aux limites
+Boundary Condition 1
+  Name = "injection"
+  Target Boundaries(1) = 1
+  Current Density BC = Logical True
+  Current Density = Variable Time
+    Real MATC "@J0@*cos(@omega@*tx)"
+  Mesure = Logical True
+End
+
+Boundary Condition 2
+  Name = "masse"
+  Target Boundaries(1) = 2
+  Potential = Real 0
+End
+
+Boundary Condition 3
+  Name = "exterieur"
+  Target Boundaries(1) = 3
+  Temperature = Real 0
+End
+
+! Les autres faces (symetrie x = 0, surface libre, extremites) sont adiabatiques
+! et isolees : c'est la condition naturelle des elements finis.

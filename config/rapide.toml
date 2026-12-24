@@ -1,0 +1,50 @@
+# Essai court pour verifier l'installation : meme physique que tutoriel.toml,
+# 5 frequences au lieu de 11, 2 elements sur la longueur, 50 pas par periode.
+[physique]
+L        = 3.5e-3     # m        longueur du ruban
+w        = 0.1e-3     # m        largeur du ruban
+d        = 0.3e-3     # m        profondeur de l'echantillon
+th       = 0.3e-6     # m        epaisseur du ruban
+rho_nano = 3100.0     # kg/m3
+Cp_nano  = 820.0      # J/(kg.K)
+k_nano   = 1.11       # W/(m.K)  valeur "exacte" que la methode doit retrouver
+beta     = 0.0039     # 1/K      coefficient de temperature de la resistance
+rho_ref  = 1.72e-8    # ohm.m    resistivite de reference
+I0       = 60e-3      # A        amplitude du courant
+T_ref    = 298.0      # K
+# Proprietes thermiques du cuivre (valeurs usuelles)
+rho_cu   = 8960.0     # kg/m3
+Cp_cu    = 385.0      # J/(kg.K)
+k_cu     = 400.0      # W/(m.K)
+
+[maillage]
+n_demi_ruban     = 3      # elements sur w/2
+n_largeur        = 10     # elements sur le reste en x
+n_longueur       = 2     # elements sur L
+n_ruban_z        = 2      # elements dans l'epaisseur
+n_profondeur     = 10     # elements en z
+ratio_profondeur = 10.0   # plus grand / plus petit
+n_infini         = 12     # couches du domaine infini
+rayon_infini     = 1.0    # m, position du bord exterieur a T_ref
+ordre            = 2      # 1 = hexaedres lineaires, 2 = quadratiques
+
+[temps]
+N               = 4       # nombre de periodes simulees
+debut_fft       = 2       # la FFT porte sur les periodes debut_fft a N
+pas_par_periode = 50     # pas de temps par periode du courant
+
+[balayage]
+exposant_min        = -4  # f = 10^{range(-6,1,4)} Hz
+exposant_max        = 0
+points_par_decade   = 1
+f1                  = 1e-4   # Hz, les deux frequences de l'evaluation de k
+f2                  = 1.0    # Hz
+
+[calcul]
+processus = 0             # frequences calculees en meme temps (0 = tous les coeurs)
+solveur   = "direct"      # "direct" (matrice factorisee une fois) ou "iteratif" (tres gros maillages)
+tolerance_couplage = 1e-5 # critere d'arret des iterations tension <-> temperature
+
+[paraview]
+frequences      = [1.0]   # frequences pour lesquelles on ecrit les champs 3D
+images_par_periode = 10   # doit diviser pas_par_periode
