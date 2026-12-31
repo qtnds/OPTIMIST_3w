@@ -28,6 +28,12 @@ RAISON = 1.25                     # croissance des mailles
 FINESSE = 60                      # plus petite maille = min(b, lambda) / FINESSE
 
 
+def regler(finesse: float, raison: float) -> None:
+    """Change la finesse du maillage (option --fin de main_opti.py)."""
+    global FINESSE, RAISON
+    FINESSE, RAISON = finesse, raison
+
+
 @dataclass
 class Or:
     """Ruban d'or maille avec son epaisseur."""

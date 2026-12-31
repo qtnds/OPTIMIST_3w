@@ -12,6 +12,9 @@ python approximation_troisomega/main_approx.py                  # d'abord : écr
 python optimisation_troisomega/main_opti.py SiC4H               # une couche, environ 1 min
 python optimisation_troisomega/main_opti.py                     # toutes, environ 6 min (2 cœurs)
 python optimisation_troisomega/main_opti.py SiC4H --afficher    # figures à l'écran
+python optimisation_troisomega/main_opti.py --fin               # maillage 2 fois plus fin, 600 dpi, environ 35 min
+python optimisation_troisomega/geometrie.py                     # .yml et maillages 3D seuls, sans recalcul
+paraview optimisation_troisomega/resultats/SiC4H/maillage_3d_large.vtu
 ```
 
 ## Ce que fait le programme
@@ -37,11 +40,25 @@ python optimisation_troisomega/main_opti.py SiC4H --afficher    # figures à l'�
 | `resultats/<couche>/A_*.png` | S_kx et S_kz selon la fréquence, une courbe par largeur |
 | `resultats/<couche>/B_*.png` | courbe de choix : S_kx,min ou max selon la largeur |
 | `resultats/<couche>/C_*.png` | domaine linéaire, kz et phase sur la bande |
+| `resultats/<couche>/motif_3w_<couche>.yml` | dimensions du motif 3ω-2ω, en µm |
+| `resultats/<couche>/maillage_3d_*.vtu` | maillage extrudé en 3D, à ouvrir dans ParaView |
+| `resultats/<couche>/D_*_maillage_3d.png` | trois vues du maillage : entier, ruban, bord du ruban |
+| `resultats/<couche>/maillage_controle.csv` | nombre d'éléments, plus petite maille, croissance |
 
 Les deux premiers CSV sont réécrits à chaque lancement, avec les seules couches demandées.
 Les réglages (largeurs essayées, nombre de fréquences, seuils) sont en haut de `main_opti.py`.
 
+## Fichier motif_3w_<couche>.yml
+
+- `wh1` (large) et `wh2` (étroit) viennent des éléments finis, `lh1` et `lh2` du prédimensionnement.
+- `D1` et `D2` sont estimées par la solution analytique d'une source linéique (fonction de Bessel K0),
+  moyennée sur les largeurs. On maximise |θ_D| × ∂φ/∂ln kx sur le cas le plus défavorable de la bande :
+  la phase ne dépend pas de kz, c'est donc l'information propre à kx. À revoir quand la 2ω sera codée.
+- `wt1`, `lt1`, `lpad`, `wpad` sont des valeurs par défaut, réglables en haut de `geometrie.py`.
+
 ## À savoir
+
+- Le calcul est 2D (moitié x > 0) : la vue 3D est la coupe calculée, extrudée sur la longueur L.
 
 - **kz : prendre `kz_reel`, pas `kz_module`.** Le critère |S_kx| ≤ 0,01 porte sur la partie
   réelle. À la largeur retenue, les bords du ruban faussent encore le module (phase de −40° et

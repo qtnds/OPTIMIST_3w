@@ -11,7 +11,7 @@ BLEU, ROUGE, GRIS = "#1f5fa8", "#c8371e", "#777777"
 TITRE = {"etroit": "ruban étroit", "large": "ruban large"}
 
 
-def tracer(couche, res, extr, ctx, dossier: Path, garder=False) -> None:
+def tracer(couche, res, extr, ctx, dossier: Path, garder=False, dpi=150) -> None:
     figs = {}
     for ruban, r in res.items():
         figs[f"A_{ruban}_sensibilites"] = _figure_a(couche, ruban, r)
@@ -20,7 +20,7 @@ def tracer(couche, res, extr, ctx, dossier: Path, garder=False) -> None:
         figs["C_conductivites"] = _figure_c(couche, extr, ctx)
     for nom, fig in figs.items():
         fig.canvas.manager.set_window_title(f"{couche} - {nom}")
-        fig.savefig(dossier / f"{nom}.png", dpi=150)
+        fig.savefig(dossier / f"{nom}.png", dpi=dpi)
         if not garder:
             plt.close(fig)
 

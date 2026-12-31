@@ -6,12 +6,14 @@ Les plages viennent de approximation_troisomega/approximation_troisomega_result.
     python optimisation_troisomega/main_opti.py SiC4H              une couche
     python optimisation_troisomega/main_opti.py                    toutes les couches
     python optimisation_troisomega/main_opti.py SiC4H --afficher   figures a l'ecran
+    python optimisation_troisomega/main_opti.py --fin              maillage et figures plus fins (long)
 
 Pour chaque couche :
   1. balayage de la largeur : S_kx,min (etroit) ou S_kx,max (large) sur la bande ;
   2. largeur retenue, ou le critere est tout juste tenu ;
   3. masse du ruban d'or, a la largeur retenue ;
-  4. frequences f1 et f2, puis k_eff, kz et kx.
+  4. frequences f1 et f2, puis k_eff, kz et kx ;
+  5. motif_3w_<couche>.yml et maillage en 3D (geometrie.py).
 """
 from __future__ import annotations
 
@@ -30,6 +32,7 @@ ICI = Path(__file__).resolve().parent
 APPROX = ICI.parent / "approximation_troisomega"
 sys.path[:0] = [str(ICI), str(APPROX)]
 import fem  # noqa: E402
+import geometrie  # noqa: E402
 import modele  # noqa: E402
 
 PLAGES = APPROX / "approximation_troisomega_result.csv"
@@ -46,10 +49,16 @@ L_LAMBDA = 4.7           # f1 : (L/2)/lambda_x > 4,7
 XI_LIN = 0.18            # f2 : b/lambda_x <= 0,18 (pente fausse de 1 % au plus)
 MARGE = 0.10             # f1 et f2 rentres de 10 % (en log) dans la fenetre lineaire
 ALPHA_OR = 3.4e-3        # 1/K, coefficient de temperature de l'or massif
+FIN = dict(finesse=120, raison=1.12)      # maillage avec --fin (normal : voir fem.py)
 LORENZ = 2.44e-8         # W.ohm/K2, pour la conductivite thermique de l'or
 
 
 # --------------------------------------------------------------------- calculs
+def precision(ctx) -> float:
+    """Precision de la largeur retenue."""
+    return 5e-4 if ctx.fin else 5e-3
+
+
 def _tache(args):
     return fem.resoudre(*args[0], **args[1])
 
@@ -117,8 +126,8 @@ def etudier_ruban(pool, ruban, pl, ctx, dossier) -> dict:
         retenu = ordre[-1]                    # le critere tient partout : bout du balayage
     else:
         bon, rate = ordre[k - 1], ordre[k]
-        for _ in range(12):                   # dichotomie calculee, a 0,5 % pres
-            if abs(bon.w / rate.w - 1) < 5e-3:
+        for _ in range(12):                   # dichotomie calculee, a 0,5 % pres (0,05 % avec --fin)
+            if abs(bon.w / rate.w - 1) < precision(ctx):
                 break
             t = np.clip((bon.seuil - bon.s) / (rate.s - bon.s), 0.1, 0.9)
             w = bon.w * (rate.w / bon.w) ** t
@@ -227,6 +236,8 @@ def main() -> int:
     ap.add_argument("couches", nargs="*", metavar="COUCHE",
                     help="couches a etudier (defaut : toutes) : " + ", ".join(couches))
     ap.add_argument("--afficher", action="store_true", help="ouvre aussi les figures a l'ecran")
+    ap.add_argument("--fin", action="store_true",
+                    help="maillage 2 fois plus fin, largeur a 0,05 %% pres, figures en 600 dpi")
     args = ap.parse_args()
     choix = args.couches or list(couches)
     if inconnues := [c for c in choix if c not in couches]:
@@ -236,13 +247,15 @@ def main() -> int:
 
     RESULTATS.mkdir(exist_ok=True)
     t_rubans, t_k, echecs = [], [], []
-    with ProcessPoolExecutor(os.cpu_count()) as pool:
+    reglage = (FIN["finesse"], FIN["raison"]) if args.fin else (fem.FINESSE, fem.RAISON)
+    with ProcessPoolExecutor(os.cpu_count(), initializer=fem.regler, initargs=reglage) as pool:
         for couche in choix:
             print(f"\n=== {couche} ===", flush=True)
             m = importlib.import_module(couches[couche])
             try:
                 plages = lire_plages(couche)
                 ctx = modele.dimensionner(m.ECHANTILLON, m.RUBAN, m.REGLAGES)["interne"]
+                ctx.fin = args.fin
             except (LookupError, modele.PasDeSolution) as e:
                 print(f"    ignoree : {e}")
                 echecs.append(couche)
@@ -278,7 +291,12 @@ def main() -> int:
                     print(f"    {nom:<22}{l[cle]:>8.2f} {l[cle.split('_')[0] + '_impose' if cle != 'k_eff' else 'k_eff_impose']:>8.2f}")
                 if l["remarque"]:
                     print(f"    ({l['remarque']})")
-            figures_opti.tracer(couche, res, extr, ctx, dossier, garder=args.afficher)
+            dpi = 600 if args.fin else 150
+            figures_opti.tracer(couche, res, extr, ctx, dossier, garder=args.afficher, dpi=dpi)
+            if extr:
+                geometrie.sortir(couche, ctx.ech, *(SimpleNamespace(
+                    w=r["retenu"].w, L=r["L"], dH=r["dH"], f=(r["freqs"][0], r["freqs"][-1]))
+                    for r in (res["etroit"], res["large"])), dossier, dpi)
 
     if t_rubans:
         ecrire(ICI / "optimisation_rubans_result.csv", t_rubans)
